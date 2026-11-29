@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>班级资料库 · 2026 秋</title>
+<link rel="stylesheet" href="static/app.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <div class="logo">资</div>
+    <div class="brand-text">
+      <h1>班级资料库</h1>
+      <p id="brandSub">正在读取…</p>
+    </div>
+  </div>
+  <div class="search-wrap">
+    <svg viewBox="0 0 24 24" class="ico"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4.3-4.3"/></svg>
+    <input id="q" type="search" placeholder="搜索标题、正文、课程…（公告、作业、考试、课件都能搜）" autocomplete="off">
+  </div>
+  <div class="stats" id="stats"></div>
+</header>
+
+<div class="layout">
+  <aside class="side">
+    <div class="side-block">
+      <h2>类型</h2>
+      <ul id="catList" class="pick-list"></ul>
+    </div>
+    <div class="side-block">
+      <h2>课程</h2>
+      <ul id="courseList" class="pick-list"></ul>
+    </div>
+    <div class="side-foot" id="yktOpts">
+      <label class="switch">
+        <input type="checkbox" id="onlyDeck">
+        <span>只看有课件</span>
+      </label>
+    </div>
+    <div class="side-foot" id="wxOpts" hidden>
+      <label class="switch">
+        <input type="checkbox" id="wxUnknown">
+        <span>只看未归类</span>
+      </label>
+      <label class="switch">
+        <input type="checkbox" id="wxDup">
+        <span>显示重复副本</span>
+      </label>
+      <label class="switch">
+        <input type="checkbox" id="wxSens">
+        <span>显示含个人信息文件</span>
+      </label>
+    </div>
+  </aside>
+
+  <main class="main">
+    <div class="result-head">
+      <span id="resultInfo">加载中…</span>
+      <select id="sortSel">
+        <option value="recent">按发布时间</option>
+        <option value="course">按课程</option>
+        <option value="pages">按课件页数</option>
+      </select>
+    </div>
+    <div id="list" class="list"></div>
+    <div id="empty" class="empty" hidden>没有匹配的内容，换个关键词试试</div>
+  </main>
+</div>
+
+<div id="backdrop" class="backdrop" hidden></div>
+
+<!-- 条目详情抽屉 -->
+<aside id="drawer" class="drawer" hidden>
+  <div class="drawer-head">
+    <span id="drawerBadge" class="badge"></span>
+    <button class="icon-btn" id="drawerClose" title="关闭">✕</button>
+  </div>
+  <h2 id="drawerTitle"></h2>
+  <p id="drawerMeta" class="meta"></p>
+  <div id="drawerBody" class="drawer-body"></div>
+  <div id="drawerActions" class="drawer-actions"></div>
+</aside>
+
+<!-- 课件查看器 -->
+<div id="viewer" class="viewer" hidden>
+  <div class="viewer-top">
+    <div class="viewer-title">
+      <strong id="vTitle"></strong>
+      <span id="vMeta"></span>
+    </div>
+    <div class="viewer-tools">
+      <div class="deck-picker" id="vDeckPicker"></div>
+      <button class="btn ghost" id="vDownload">下载 PDF</button>
+      <button class="btn ghost" id="vRaw">在雨课堂打开</button>
+      <button class="icon-btn light" id="vClose" title="关闭 (Esc)">✕</button>
+    </div>
+  </div>
+  <div class="stage" id="stage">
+    <button class="nav-btn prev" id="vPrev" title="上一页 (←)">‹</button>
+    <img id="vImg" alt="课件页面">
+    <button class="nav-btn next" id="vNext" title="下一页 (→)">›</button>
+    <div class="loading" id="vLoading">载入中…</div>
+  </div>
+  <div class="viewer-bottom">
+    <div class="counter"><b id="vCur">1</b> / <span id="vTotal">1</span></div>
+    <div class="thumbs" id="vThumbs"></div>
+  </div>
+</div>
+
+<script src="static/static-shim.js"></script>
+<script src="static/app.js"></script>
+</body>
+</html>
