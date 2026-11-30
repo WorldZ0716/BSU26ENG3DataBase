@@ -24,8 +24,29 @@ const EXTS = {
   txt:  { t: 'TXT', c: '#525252' }, md: { t: 'MD', c: '#525252' },
 };
 
+/* 视图偏好（localStorage）。旧键名带版本，避免结构变更时读到脏值 */
+const PREF_KEY = 'classlib.ui.v1';
+const VIEWS = ['grid', 'list', 'feature'];
+const PERS = [12, 24, 48];
+
+function readPref() {
+  try {
+    const o = JSON.parse(localStorage.getItem(PREF_KEY) || '{}');
+    return {
+      view: VIEWS.includes(o.view) ? o.view : 'grid',
+      per: PERS.includes(o.per) ? o.per : 12,
+    };
+  } catch (e) { return { view: 'grid', per: 12 }; }
+}
+function savePref() {
+  try { localStorage.setItem(PREF_KEY, JSON.stringify({ view: state.view, per: state.per })); }
+  catch (e) { /* 隐私模式下写不了，忽略 */ }
+}
+
+const _pref = readPref();
 const state = { src: 'ykt', q: '', course: '', cat: '', deck: false, sort: 'recent',
-                items: [], wx: [], wxUnknown: false, wxDup: false, wxSens: false };
+                items: [], wx: [], wxUnknown: false, wxDup: false, wxSens: false,
+                view: _pref.view, per: _pref.per, page: 1 };
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s == null ? '' : s)
@@ -66,18 +87,17 @@ async function loadBootstrap() {
     `<li data-course="${esc(c.name)}" class="${state.course === c.name ? 'on' : ''}" title="${esc(c.name)}${c.teacher ? ' · ' + esc(c.teacher) : ''} · ${c.n} 条 / ${c.decks} 个课件"><span class="nm">${esc(c.name)}</span><span class="n">${c.n}</span></li>`
   ).join('');
 
-  document.querySelectorAll('#catList li').forEach(li => li.onclick = () => {
-    state.cat = li.dataset.cat;
-    document.querySelectorAll('#catList li').forEach(x => x.classList.toggle('on', x === li));
-    load();
-  });
+  document.querySelectorAll('#catList li').forEach(li => li.onclick = () => setCat(li.dataset.cat));
   document.querySelectorAll('#courseList li').forEach(li => li.onclick = () => {
     const on = li.classList.contains('on');
     document.querySelectorAll('#courseList li').forEach(x => x.classList.remove('on'));
     state.course = on ? '' : li.dataset.course;
     if (!on) li.classList.add('on');
+    state.page = 1;
     load();
   });
+  $('#heroKicker').textContent = `北京体育大学 · 2026 秋 · ${d.courses.length} 门课`;
+  renderHeroChips(d.categories);
 }
 
 const WXCATS = ['课件', '文档', '表格', '音视频', '压缩包', '图片', '其他'];
@@ -114,18 +134,17 @@ async function loadBootstrapWx() {
     `<li data-course="${esc(c.course)}" class="${state.course === c.course ? 'on' : ''}" title="${esc(c.course)} · ${c.n} 个文件"><span class="nm">${esc(c.course)}</span><span class="n">${c.n}</span></li>`
   ).join('');
 
-  document.querySelectorAll('#catList li').forEach(li => li.onclick = () => {
-    state.cat = li.dataset.cat;
-    document.querySelectorAll('#catList li').forEach(x => x.classList.toggle('on', x === li));
-    load();
-  });
+  document.querySelectorAll('#catList li').forEach(li => li.onclick = () => setCat(li.dataset.cat));
   document.querySelectorAll('#courseList li').forEach(li => li.onclick = () => {
     const on = li.classList.contains('on');
     document.querySelectorAll('#courseList li').forEach(x => x.classList.remove('on'));
     state.course = on ? '' : li.dataset.course;
     if (!on) li.classList.add('on');
+    state.page = 1;
     load();
   });
+  $('#heroKicker').textContent = '微信群文件 · 来自本机微信缓存';
+  renderHeroChips(d.categories, 'wx');
 }
 
 /* ---------------- 列表 ---------------- */
@@ -161,23 +180,92 @@ async function loadWx() {
   renderWx();
 }
 
+/* ---------------- 分页引擎 ---------------- */
+/* 每页条数固定，超出后分页；第 1 页额外展示 Hero 与精选大卡，后续页为纯内容排版 */
+function paginate(arr) {
+  const per = state.per;
+  const total = arr.length;
+  const pages = Math.max(1, Math.ceil(total / per));
+  state.page = Math.min(Math.max(1, state.page), pages);
+  const start = (state.page - 1) * per;
+  return { slice: arr.slice(start, start + per), pages, start, total };
+}
+
+function pageSeq(cur, pages) {
+  const set = new Set([1, pages, cur, cur - 1, cur + 1]);
+  if (cur <= 3) [2, 3, 4].forEach(p => set.add(p));
+  if (cur >= pages - 2) [pages - 1, pages - 2, pages - 3].forEach(p => set.add(p));
+  const arr = [...set].filter(p => p >= 1 && p <= pages).sort((a, b) => a - b);
+  const out = [];
+  arr.forEach((p, i) => {
+    if (i && p - arr[i - 1] > 1) out.push('…');
+    out.push(p);
+  });
+  return out;
+}
+
+function renderPager(pages, start, shown, total, unit) {
+  const el = $('#pager');
+  if (pages <= 1) { el.hidden = true; el.innerHTML = ''; return; }
+  el.hidden = false;
+
+  let h = `<button class="pg nav" data-p="${state.page - 1}" title="上一页"` +
+          `${state.page === 1 ? ' disabled' : ''}>‹</button>`;
+  for (const p of pageSeq(state.page, pages)) {
+    h += p === '…' ? '<span class="gap">…</span>'
+      : `<button class="pg${p === state.page ? ' on' : ''}" data-p="${p}">${p}</button>`;
+  }
+  h += `<button class="pg nav" data-p="${state.page + 1}" title="下一页"` +
+       `${state.page === pages ? ' disabled' : ''}>›</button>`;
+  h += `<span class="pg-info">第 ${start + 1}–${start + shown} ${unit}，共 ${total} ${unit}` +
+       ` · 第 ${state.page} / ${pages} 页</span>`;
+
+  el.innerHTML = h;
+  el.querySelectorAll('.pg[data-p]').forEach(b => b.onclick = () => {
+    const p = +b.dataset.p;
+    if (p < 1 || p > pages || p === state.page) return;
+    state.page = p;
+    render();
+    scrollToHead();
+  });
+}
+
+function scrollToHead() {
+  const el = $('.toolbar');
+  if (!el) return;
+  const y = el.getBoundingClientRect().top + window.scrollY - 74;
+  window.scrollTo({ top: Math.max(0, y), behavior: 'smooth' });
+}
+
 function render() {
   let items = [...state.items];
   if (state.sort === 'course') items.sort((a, b) => a.course.localeCompare(b.course, 'zh') || (b.published_at || '').localeCompare(a.published_at || ''));
   if (state.sort === 'pages') items.sort((a, b) => (b.pdf_pages || 0) - (a.pdf_pages || 0));
 
-  $('#resultInfo').textContent = `${items.length} 条结果` +
+  const { slice, pages, start, total } = paginate(items);
+
+  // 首页有 Hero，翻到后面收起，纵向空间全留给内容
+  $('#hero').hidden = state.page !== 1;
+
+  $('#resultInfo').textContent = `${total} 条结果` +
     (state.course ? ` · ${state.course}` : '') +
     (state.cat ? ` · ${CATS[state.cat].label}` : '');
-  $('#empty').hidden = items.length > 0;
+  const tag = $('#pageTag');
+  tag.hidden = state.page === 1;
+  tag.textContent = `第 ${state.page} / ${pages} 页`;
+  $('#empty').hidden = total > 0;
 
-  $('#list').innerHTML = items.map(it => {
+  const grid = $('#list');
+  grid.className = 'list view-' + state.view;
+
+  grid.innerHTML = slice.map((it, i) => {
     const c = CATS[it.category] || CATS.lesson;
+    const lead = (state.page === 1 && state.view === 'grid' && i === 0 && slice.length > 1) ? ' lead' : '';
     const chips = [];
     if (it.has_deck) chips.push(`<span class="chip pdf">${it.pdf_pages} 页 · ${it.pdf_mb} MB</span>`);
     if (it.score != null && it.total_score) chips.push(`<span class="chip done">${it.score}/${it.total_score}</span>`);
     if (it.subtype && it.category !== 'lesson') chips.push(`<span class="chip">${esc(it.subtype)}</span>`);
-    return `<article class="card" data-id="${it.id}"
+    return `<article class="card${lead}" data-id="${it.id}" tabindex="0"
         style="--c:${c.color};--c-soft:${rgba(c.color, .1)}">
       <div class="card-top">
         <span class="badge">${c.label}</span>
@@ -193,26 +281,44 @@ function render() {
     </article>`;
   }).join('');
 
-  document.querySelectorAll('.card').forEach(el => el.onclick = () => openItem(+el.dataset.id));
+  grid.querySelectorAll('.card').forEach(el => {
+    const open = () => openItem(+el.dataset.id);
+    el.onclick = open;
+    el.onkeydown = e => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); }
+    };
+  });
+
+  renderPager(pages, start, slice.length, total, '条');
 }
 
 function renderWx() {
   const files = state.wx;
-  $('#resultInfo').textContent = `${files.length} 个文件` +
+  const { slice, pages, start, total } = paginate(files);
+  $('#hero').hidden = state.page !== 1;
+
+  $('#resultInfo').textContent = `${total} 个文件` +
     (state.course ? ` · ${state.course}` : '') +
     (state.cat ? ` · ${state.cat}` : '') +
     (state.wxUnknown ? ' · 仅未归类' : '');
-  $('#empty').hidden = files.length > 0;
+  const tag = $('#pageTag');
+  tag.hidden = state.page === 1;
+  tag.textContent = `第 ${state.page} / ${pages} 页`;
+  $('#empty').hidden = total > 0;
 
-  $('#list').innerHTML = files.map(f => {
+  const grid = $('#list');
+  grid.className = 'list view-' + state.view;
+
+  grid.innerHTML = slice.map((f, i) => {
     const e = EXTS[f.ext] || { t: (f.ext || '?').toUpperCase().slice(0, 4), c: '#6b7280' };
+    const lead = (state.page === 1 && state.view === 'grid' && i === 0 && slice.length > 1) ? ' lead' : '';
     const chips = [`<span class="chip">${mb(f.size)}</span>`];
     if (f.ver_n > 1) chips.push(`<span class="chip">同组 ${f.ver_n} 版</span>`);
     if (f.is_dup) chips.push(`<span class="chip dup">重复副本</span>`);
     if (f.sensitive) chips.push(`<span class="chip warn">含个人信息</span>`);
     const guessed = f.course !== '未分类' && f.course !== f.course_auto ? false
       : (f.course !== '未分类' && !f.course_locked);
-    return `<article class="card wxc" data-id="${f.id}" style="--c:${e.c};--c-soft:${rgba(e.c, .1)}">
+    return `<article class="card wxc${lead}" data-id="${f.id}" tabindex="0" style="--c:${e.c};--c-soft:${rgba(e.c, .1)}">
       <div class="card-top">
         <span class="badge ext" style="--c:${e.c};--c-soft:${rgba(e.c, .12)}">${e.t}</span>
         <span class="when">${esc(f.mtime)}</span>
@@ -227,7 +333,51 @@ function renderWx() {
     </article>`;
   }).join('');
 
-  document.querySelectorAll('.card').forEach(el => el.onclick = () => openWx(+el.dataset.id));
+  grid.querySelectorAll('.card').forEach(el => {
+    const open = () => openWx(+el.dataset.id);
+    el.onclick = open;
+    el.onkeydown = e => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); }
+    };
+  });
+
+  renderPager(pages, start, slice.length, total, '个');
+}
+
+/* ---------------- Hero 快筛与分类同步 ---------------- */
+function renderHeroChips(cats, mode) {
+  const n = {};
+  cats.forEach(c => n[c.category] = c.n);
+  const all = cats.reduce((s, c) => s + c.n, 0);
+  let h = `<button class="hchip${state.cat ? '' : ' on'}" data-cat="">` +
+          `<span class="hc-dot" style="background:#c9c8c2"></span>全部<b>${all}</b></button>`;
+
+  if (mode === 'wx') {
+    for (const k of WXCATS) {
+      if (!n[k]) continue;
+      h += `<button class="hchip${state.cat === k ? ' on' : ''}" data-cat="${esc(k)}">` +
+           `<span class="hc-dot" style="background:${WXCAT_COLOR[k]}"></span>${k}<b>${n[k]}</b></button>`;
+    }
+  } else {
+    for (const [k, v] of Object.entries(CATS)) {
+      h += `<button class="hchip${state.cat === k ? ' on' : ''}" data-cat="${k}">` +
+           `<span class="hc-dot" style="background:${v.color}"></span>${v.label}<b>${n[k] || 0}</b></button>`;
+    }
+  }
+
+  const box = $('#heroChips');
+  box.innerHTML = h;
+  box.querySelectorAll('.hchip').forEach(b => b.onclick = () => setCat(b.dataset.cat));
+}
+
+function setCat(cat) {
+  state.cat = cat || '';
+  state.page = 1;
+  document.querySelectorAll('#catList li').forEach(x =>
+    x.classList.toggle('on', (x.dataset.cat || '') === state.cat));
+  document.querySelectorAll('#heroChips .hchip').forEach(x =>
+    x.classList.toggle('on', (x.dataset.cat || '') === state.cat));
+  load();
 }
 
 /* ---------------- 条目详情 ---------------- */
@@ -480,7 +630,7 @@ const PLACEHOLDER = {
 function switchSrc(src) {
   if (state.src === src) return;
   state.src = src;
-  state.q = ''; state.course = ''; state.cat = '';
+  state.q = ''; state.course = ''; state.cat = ''; state.page = 1;
   $('#q').value = '';
   document.querySelectorAll('#srcSwitch button').forEach(b =>
     b.classList.toggle('on', b.dataset.src === src));
@@ -495,17 +645,59 @@ function switchSrc(src) {
 }
 
 /* ---------------- 事件 ---------------- */
+/* 任何筛选条件变化都回到第 1 页，避免停在不存在的页码上 */
+function resetAndLoad() { state.page = 1; load(); }
+
 let timer;
 $('#q').addEventListener('input', e => {
   clearTimeout(timer);
-  timer = setTimeout(() => { state.q = e.target.value.trim(); load(); }, 220);
+  timer = setTimeout(() => { state.q = e.target.value.trim(); resetAndLoad(); }, 220);
 });
-$('#onlyDeck').addEventListener('change', e => { state.deck = e.target.checked; load(); });
+$('#onlyDeck').addEventListener('change', e => { state.deck = e.target.checked; resetAndLoad(); });
 ['wxUnknown', 'wxDup', 'wxSens'].forEach(id => {
   const el = document.getElementById(id);
-  el.addEventListener('change', e => { state[id] = e.target.checked; load(); });
+  el.addEventListener('change', e => { state[id] = e.target.checked; resetAndLoad(); });
 });
-$('#sortSel').addEventListener('change', e => { state.sort = e.target.value; load(); });
+$('#sortSel').addEventListener('change', e => { state.sort = e.target.value; resetAndLoad(); });
+
+/* 排版切换：仅换容器 class 不重新请数据；首条精选卡随视图变化，重绘一次 */
+function paintViewSwitch() {
+  document.querySelectorAll('#viewSwitch button').forEach(b =>
+    b.classList.toggle('on', b.dataset.view === state.view));
+}
+document.querySelectorAll('#viewSwitch button').forEach(b => {
+  b.onclick = () => {
+    if (state.view === b.dataset.view) return;
+    state.view = b.dataset.view;
+    paintViewSwitch();
+    savePref();
+    state.src === 'wx' ? renderWx() : render();
+  };
+});
+paintViewSwitch();
+
+$('#perSel').value = String(state.per);
+$('#perSel').addEventListener('change', e => {
+  state.per = +e.target.value;
+  state.page = 1;
+  savePref();
+  state.src === 'wx' ? renderWx() : render();
+});
+
+/* “/” 聚焦搜索（顶栏有提示键） */
+document.addEventListener('keydown', e => {
+  if (e.key === '/' && document.activeElement !== $('#q')) {
+    e.preventDefault();
+    $('#q').focus();
+    $('#q').select();
+    return;
+  }
+  if (e.key === 'Escape') { closeViewer(); closeDrawer(); }
+  if ($('#viewer').hidden) return;
+  if (e.key === 'ArrowLeft') { e.preventDefault(); go(v.i - 1); }
+  if (e.key === 'ArrowRight') { e.preventDefault(); go(v.i + 1); }
+});
+
 document.querySelectorAll('#srcSwitch button').forEach(b =>
   b.onclick = () => switchSrc(b.dataset.src));
 $('#drawerClose').onclick = closeDrawer;
@@ -513,12 +705,5 @@ $('#backdrop').onclick = closeDrawer;
 $('#vClose').onclick = closeViewer;
 $('#vPrev').onclick = () => go(v.i - 1);
 $('#vNext').onclick = () => go(v.i + 1);
-
-document.addEventListener('keydown', e => {
-  if (e.key === 'Escape') { closeViewer(); closeDrawer(); }
-  if ($('#viewer').hidden) return;
-  if (e.key === 'ArrowLeft') { e.preventDefault(); go(v.i - 1); }
-  if (e.key === 'ArrowRight') { e.preventDefault(); go(v.i + 1); }
-});
 
 loadBootstrap().then(load);
