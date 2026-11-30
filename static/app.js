@@ -268,6 +268,13 @@ function openDrawer(it) {
   $('#drawerActions').classList.remove('stacked');
   const acts = [];
   if (it.docs && it.docs.length) acts.push(`<button class="btn primary" id="actOpen">查看课件（${it.pdf_pages} 页）</button>`);
+  const dl = (it.docs || []).filter(d => d.pdf_url);
+  if (dl.length === 1) {
+    acts.push(`<a class="btn" href="${dl[0].pdf_url}" download>下载 PDF · ${dl[0].pdf_mb} MB</a>`);
+  } else if (dl.length > 1) {
+    dl.forEach((d, i) => acts.push(
+      `<a class="btn" href="${d.pdf_url}" download title="${esc(d.title || '')}">下载 PDF ${i + 1}${d.title ? ' · ' + esc(d.title).slice(0, 14) : ''}</a>`));
+  }
   if (it.url) acts.push(`<a class="btn" href="${esc(it.url)}" target="_blank" rel="noopener">在雨课堂打开</a>`);
   $('#drawerActions').innerHTML = acts.join('');
   const b = $('#actOpen');
@@ -380,8 +387,15 @@ function paintViewer() {
   const doc = it.docs[v.doc];
   $('#vTitle').textContent = it.title;
   $('#vMeta').textContent = [it.course, doc.title, doc.page_count + ' 页'].filter(Boolean).join(' · ');
-  $('#vDownload').onclick = () => doc.pdf_url && window.open(doc.pdf_url + '?dl=1', '_blank');
+  $('#vDownload').onclick = () => {
+    if (!doc.pdf_url) return;
+    const a = document.createElement('a');
+    a.href = doc.pdf_url;
+    a.download = `${it.course} · ${doc.title || it.title}.pdf`;
+    document.body.appendChild(a); a.click(); a.remove();
+  };
   $('#vDownload').style.display = doc.pdf_url ? '' : 'none';
+  $('#vDownload').textContent = doc.pdf_mb ? `下载 PDF · ${doc.pdf_mb} MB` : '下载 PDF';
   $('#vRaw').onclick = () => it.url && window.open(it.url, '_blank');
   $('#vRaw').style.display = it.url ? '' : 'none';
 
